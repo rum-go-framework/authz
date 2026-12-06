@@ -21,8 +21,16 @@ func Handler(logger *zerolog.Logger) slog.Handler {
 
 type handler struct {
 	logger *zerolog.Logger
-	attrs  []slog.Attr // accumulated via WithAttrs, keys already prefixed
-	prefix string      // dotted group prefix from WithGroup
+	attrs  []scopedAttr // accumulated via WithAttrs
+	prefix string       // dotted group prefix from WithGroup
+}
+
+// scopedAttr keeps the group prefix in force when the attr was added apart
+// from its key: prefixing the key itself would turn an inlined empty-key
+// group into "req." and render its members as "req..a".
+type scopedAttr struct {
+	prefix string
+	attr   slog.Attr
 }
 
 func (h *handler) Enabled(_ context.Context, level slog.Level) bool {
@@ -31,8 +39,8 @@ func (h *handler) Enabled(_ context.Context, level slog.Level) bool {
 
 func (h *handler) Handle(_ context.Context, rec slog.Record) error {
 	evt := h.logger.WithLevel(zerologLevel(rec.Level)) //nolint:zerologlint // dispatched by evt.Msg below; the linter loses track of evt when it is passed to addAttr
-	for _, attr := range h.attrs {
-		addAttr(evt, "", attr)
+	for _, scoped := range h.attrs {
+		addAttr(evt, scoped.prefix, scoped.attr)
 	}
 	rec.Attrs(func(attr slog.Attr) bool {
 		addAttr(evt, h.prefix, attr)
@@ -44,11 +52,10 @@ func (h *handler) Handle(_ context.Context, rec slog.Record) error {
 
 func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	nh := *h
-	nh.attrs = make([]slog.Attr, 0, len(h.attrs)+len(attrs))
+	nh.attrs = make([]scopedAttr, 0, len(h.attrs)+len(attrs))
 	nh.attrs = append(nh.attrs, h.attrs...)
 	for _, attr := range attrs {
-		attr.Key = h.prefix + attr.Key
-		nh.attrs = append(nh.attrs, attr)
+		nh.attrs = append(nh.attrs, scopedAttr{h.prefix, attr})
 	}
 	return &nh
 }

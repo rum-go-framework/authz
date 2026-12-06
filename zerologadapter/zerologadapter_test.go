@@ -154,3 +154,20 @@ func TestHandler_WithGroupEmptyName(t *testing.T) {
 		t.Error("expected WithGroup(\"\") to return the same handler")
 	}
 }
+
+func TestHandler_WithAttrsInlineGroupUnderGroup(t *testing.T) {
+	var buf bytes.Buffer
+	logger := newTestLogger(&buf).
+		WithGroup("req").
+		With(slog.Group("", slog.String("a", "1")), slog.String("b", "2"))
+
+	logger.Info("m")
+
+	entry := lastLine(t, &buf)
+	if entry["req.a"] != "1" || entry["req.b"] != "2" {
+		t.Errorf("expected req.a=1 and req.b=2, got %v", entry)
+	}
+	if _, ok := entry["req..a"]; ok {
+		t.Errorf("unexpected doubled-dot key in %v", entry)
+	}
+}

@@ -59,8 +59,13 @@ func NewEngine[R, A comparable, S any](modifiers ...ConfigModifier) *Engine[R, A
 	}
 }
 
-// Register binds a checker to a resource kind, replacing any previous one.
+// Register binds a checker to a resource kind, replacing any previous one. It
+// panics on a nil checker so a miswired resource fails at startup instead of
+// at the first check.
 func (e *Engine[R, A, S]) Register(resource R, checker PolicyChecker[A, S]) {
+	if checker == nil {
+		panic("authz: Register called with nil checker")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.checkers[resource] = checker
@@ -68,11 +73,17 @@ func (e *Engine[R, A, S]) Register(resource R, checker PolicyChecker[A, S]) {
 
 // RegisterFunc is Register for a plain function.
 func (e *Engine[R, A, S]) RegisterFunc(resource R, fn func(ctx context.Context, req Request[A, S]) (bool, error)) {
+	// Converting a nil func yields a non-nil interface, so Register cannot catch it.
+	if fn == nil {
+		panic("authz: RegisterFunc called with nil function")
+	}
 	e.Register(resource, PolicyCheckerFunc[A, S](fn))
 }
 
 // Check reports whether subject may perform action on the object of the given
 // resource kind identified by objectID (empty for collection-level actions).
+// The result is false whenever the error is non-nil, even if the checker
+// returned true alongside an error.
 func (e *Engine[R, A, S]) Check(ctx context.Context, subject S, resource R, action A, objectID string) (bool, error) {
 	checker, ok := e.lookup(resource)
 	if !ok {
@@ -81,7 +92,8 @@ func (e *Engine[R, A, S]) Check(ctx context.Context, subject S, resource R, acti
 		}
 		return false, ErrNoChecker
 	}
-	return checker.Can(ctx, Request[A, S]{Subject: subject, Action: action, ObjectID: objectID})
+	allowed, err := checker.Can(ctx, Request[A, S]{Subject: subject, Action: action, ObjectID: objectID})
+	return allowed && err == nil, err
 }
 
 // Require is Check returning *UnauthorizedError on denial instead of a bool.
@@ -113,7 +125,8 @@ func (e *Engine[R, A, S]) CheckObject(ctx context.Context, subject S, resource R
 	if !ok {
 		return false, ErrNoObjectChecker
 	}
-	return oc.CanObject(ctx, subject, action, obj)
+	allowed, err := oc.CanObject(ctx, subject, action, obj)
+	return allowed && err == nil, err
 }
 
 // RequireObject is CheckObject returning *UnauthorizedError on denial instead

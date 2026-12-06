@@ -64,7 +64,7 @@ func readReport(w http.ResponseWriter, r *http.Request, user *User) {
 }
 ```
 
-`Require` returns `nil` when allowed and an `*UnauthorizedError` when denied. `Check` returns `(bool, error)` for when you want to branch yourself (for example to hide a button) and reserves the error for failures, never for denials.
+`Require` returns `nil` when allowed and an `*UnauthorizedError` when denied. `Check` returns `(bool, error)` for when you want to branch yourself (for example to hide a button) and reserves the error for failures, never for denials. The boolean is always `false` when the error is non-nil, even if a checker returned `true` alongside an error.
 
 ## Concepts
 
@@ -181,7 +181,7 @@ This works with checkers built by `Wrap`, `WrapFunc` and `WrapHybrid`. The value
 | Method | Use |
 |---|---|
 | `NewEngine[R, A, S](modifiers...)` | Create an engine. |
-| `Register(resource, checker)` / `RegisterFunc(resource, fn)` | Bind a policy to a resource kind (replaces any previous one). |
+| `Register(resource, checker)` / `RegisterFunc(resource, fn)` | Bind a policy to a resource kind (replaces any previous one). Panics on a `nil` checker, so a miswired resource fails at startup. |
 | `Check` / `Require(ctx, subject, resource, action, objectID)` | Decide by `ObjectID`: `(bool, error)` or error-on-denial. |
 | `CheckObject` / `RequireObject(ctx, subject, resource, action, obj)` | Same, for an already-loaded object. |
 | `HasChecker(resource)` / `Resources()` | Boot-time wiring assertions and diagnostics. |
@@ -226,7 +226,7 @@ func newEngine(zlogger *zerolog.Logger) *authz.Engine[string, string, *User] {
 }
 ```
 
-Slog levels map to zerolog `debug`/`info`/`warn`/`error`. Timestamps and source location are not forwarded (the zerolog logger's own configuration applies, e.g. `.Timestamp()`), and slog groups are flattened to dot-separated keys (`req.id`).
+Slog levels map to zerolog `debug`/`info`/`warn`/`error`. Timestamps and source location are not forwarded (the zerolog logger's own configuration applies, e.g. `.Timestamp()`), and slog groups are flattened to dot-separated keys (`req.id`; an empty-key group such as `slog.Group("", ...)` inlines its attributes under the current group prefix).
 
 ## Choosing `R` and `A`
 

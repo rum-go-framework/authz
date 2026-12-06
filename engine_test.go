@@ -498,3 +498,48 @@ func TestOpaqueIdentifierTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestCheck_FalseWhenCheckerReturnsErrorWithAllow(t *testing.T) {
+	errBoom := errors.New("boom")
+	engine := authz.NewEngine[string, string, testUser]()
+	engine.RegisterFunc("document", func(context.Context, authz.Request[string, testUser]) (bool, error) {
+		return true, errBoom
+	})
+
+	allowed, err := engine.Check(context.Background(), testUser{}, "document", "read", "1")
+	if allowed || !errors.Is(err, errBoom) {
+		t.Errorf("Check = %v, %v; want false, boom", allowed, err)
+	}
+}
+
+func TestCheckObject_FalseWhenCheckerReturnsErrorWithAllow(t *testing.T) {
+	errBoom := errors.New("boom")
+	engine := authz.NewEngine[string, string, testUser]()
+	engine.Register("document", authz.WrapFunc(
+		func(context.Context, testUser, string, testDocument) (bool, error) { return true, errBoom },
+		newTestLoader().Load,
+	))
+
+	allowed, err := engine.CheckObject(context.Background(), testUser{}, "document", "read", testDocument{})
+	if allowed || !errors.Is(err, errBoom) {
+		t.Errorf("CheckObject = %v, %v; want false, boom", allowed, err)
+	}
+}
+
+func TestRegister_PanicsOnNilChecker(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("expected panic")
+		}
+	}()
+	authz.NewEngine[string, string, testUser]().Register("document", nil)
+}
+
+func TestRegisterFunc_PanicsOnNilFunc(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("expected panic")
+		}
+	}()
+	authz.NewEngine[string, string, testUser]().RegisterFunc("document", nil)
+}
